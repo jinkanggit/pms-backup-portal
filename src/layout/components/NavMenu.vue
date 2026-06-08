@@ -2,7 +2,7 @@
 	<div v-if="navMenus.length<=0" style="padding:20px;">
 		<el-alert title="无子集菜单" center type="info" :closable="false"></el-alert>
 	</div>
-	<template v-for="navMenu in navMenus" v-bind:key="navMenu">
+	<template v-for="navMenu in navMenus" v-bind:key="navMenu.path || navMenu.name">
 		<el-menu-item v-if="!hasChildren(navMenu)" :index="navMenu.path">
 			<a v-if="navMenu.meta&&navMenu.meta.type=='link'" :href="navMenu.path" target="_blank" @click.stop='()=>{}'></a>
 			<el-icon v-if="navMenu.meta&&navMenu.meta.icon"><component :is="navMenu.meta.icon || 'el-icon-menu'"/></el-icon>

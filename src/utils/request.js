@@ -33,6 +33,27 @@ let MessageBox_401_show = false
 // HTTP response 拦截器
 axios.interceptors.response.use(
 	(response) => {
+		// 检查业务状态码，code=100 表示未登录/session失效
+		const data = response.data
+		if (data && data.code === 100) {
+			if(!MessageBox_401_show){
+				MessageBox_401_show = true
+				tool.cookie.delete("TOKEN")
+				ElMessageBox.confirm('登录已过期，请重新登录。', '会话过期', {
+					type: 'warning',
+					closeOnClickModal: false,
+					center: true,
+					confirmButtonText: '重新登录',
+					beforeClose: (action, instance, done) => {
+						MessageBox_401_show = false
+						done()
+					}
+				}).then(() => {
+					router.replace({path: '/login'});
+				}).catch(() => {})
+			}
+			return Promise.reject(new Error(data.msg || '未登录'))
+		}
 		return response;
 	},
 	(error) => {
@@ -76,7 +97,7 @@ axios.interceptors.response.use(
 			});
 		}
 
-		return Promise.reject(error.response);
+		return Promise.reject(error.response || error);
 	}
 );
 

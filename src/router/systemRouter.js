@@ -29,6 +29,13 @@ const routes = [
 		meta: {
 			title: "重置密码"
 		}
+	},
+	{
+		path: "/preview",
+		component: () => import(/* webpackChunkName: "articlePreview" */ '@/views/articles/preview'),
+		meta: {
+			title: "文章预览"
+		}
 	}
 ]
 

@@ -1,5 +1,5 @@
 <template>
-	<div ref="scEcharts" :style="{height:height, width:width}"></div>
+	<div ref="scEcharts" class="sc-echarts-container"></div>
 </template>
 
 <script>
@@ -20,14 +20,17 @@
 		data() {
 			return {
 				isActivat: false,
-				myChart: null
+				myChart: null,
+				resizeObserver: null
 			}
 		},
 		watch: {
 			option: {
 				deep:true,
 				handler (v) {
-					unwarp(this.myChart).setOption(v);
+					if (this.myChart) {
+						unwarp(this.myChart).setOption(v, true);
+					}
 				}
 			}
 		},
@@ -52,13 +55,38 @@
 				this.draw();
 			})
 		},
+		beforeUnmount() {
+			if (this.resizeObserver) {
+				this.resizeObserver.disconnect();
+			}
+			if (this.myChart) {
+				this.myChart.dispose();
+				this.myChart = null;
+			}
+		},
 		methods: {
 			draw(){
+				if (!this.$refs.scEcharts) return;
+				
 				var myChart = echarts.init(this.$refs.scEcharts, 'T');
 				myChart.setOption(this.myOptions);
 				this.myChart = myChart;
-				window.addEventListener('resize', () => myChart.resize());
+
+				this.resizeObserver = new ResizeObserver(() => {
+					if (this.myChart) {
+						this.myChart.resize();
+					}
+				});
+				this.resizeObserver.observe(this.$refs.scEcharts);
 			}
 		}
 	}
 </script>
+
+<style scoped>
+.sc-echarts-container {
+	width: 100%;
+	height: 100%;
+	min-height: 200px;
+}
+</style>

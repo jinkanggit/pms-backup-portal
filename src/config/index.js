@@ -17,6 +17,9 @@ const DEFAULT_CONFIG = {
 	//请求超时
 	TIMEOUT: 10000,
 
+	//文章自动保存间隔（毫秒），默认5分钟
+	AUTO_SAVE_INTERVAL: 300000,
+
 	//TokenName
 	TOKEN_NAME: "Authorization",
 
@@ -51,8 +54,8 @@ const DEFAULT_CONFIG = {
 	//是否加密localStorage, 为空不加密，可填写AES(模式ECB,移位Pkcs7)加密
 	LS_ENCRYPTION: '',
 
-	//localStorageAES加密秘钥，位数建议填写8的倍数
-	LS_ENCRYPTION_key: '2XNN4K8LC0ELVWN4',
+	//localStorageAES加密秘钥，优先从环境变量读取，位数建议填写8的倍数
+	LS_ENCRYPTION_key: process.env.VUE_APP_LS_ENCRYPTION_KEY || '2XNN4K8LC0ELVWN4',
 
 	//控制台首页默认布局
 	DEFAULT_GRID: {

@@ -5,7 +5,7 @@
 </template>
 
 <script>
-	import API from "@/api";
+	import { uploadCover } from "@/api/article";
 	import Editor from '@tinymce/tinymce-vue'
 	import tinymce from 'tinymce/tinymce'
 	import 'tinymce/themes/silver'
@@ -63,6 +63,10 @@
 			options: {
 				type: Object,
 				default: () => {}
+			},
+			articleId: {
+				type: [Number, String],
+				default: null
 			}
 		},
 		data() {
@@ -91,12 +95,15 @@
 					image_caption: true,
 					image_advtab: true,
 					convert_urls: false,
-					images_upload_handler: function(blobInfo) {
+					images_upload_handler: (blobInfo) => {
 						return new Promise((resolve, reject) => {
 							const data = new FormData();
 							data.append("file", blobInfo.blob() ,blobInfo.filename());
-							API.common.upload.post(data).then((res) => {
-								resolve(res.data.src)
+							if(this.articleId) {
+								data.append("articleId", this.articleId);
+							}
+							uploadCover(data).then((res) => {
+								resolve(res.data)
 							}).catch(() => {
 								reject("Image upload failed")
 							})

@@ -15,12 +15,20 @@ module.exports = defineConfig({
 		open: false, //运行后自动打开浏览器
 		port: process.env.VUE_APP_PORT, //挂载端口
 		proxy: {
-			'/api': {
-				target: process.env.VUE_APP_API_BASEURL,
-				ws: true,
-				pathRewrite: {
-					'^/api': '/'
+			'/blog/api/ai/chat/stream': {
+				target: 'http://localhost:8080',
+				changeOrigin: true,
+				// SSE流式输出需要禁用代理缓冲
+				onProxyRes: function(proxyRes) {
+					proxyRes.headers['X-Accel-Buffering'] = 'no';
+					proxyRes.headers['Cache-Control'] = 'no-cache';
+					delete proxyRes.headers['content-length'];
 				}
+			},
+			'/blog': {
+				target: 'http://localhost:8080',
+				ws: true,
+				changeOrigin: true
 			}
 		}
 	},

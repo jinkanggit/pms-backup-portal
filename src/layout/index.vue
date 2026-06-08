@@ -8,7 +8,7 @@
 					<span>{{ $CONFIG.APP_NAME }}</span>
 				</div>
 				<ul v-if="!ismobile" class="nav">
-					<li v-for="item in menu" :key="item" :class="pmenu.path==item.path?'active':''" @click="showMenu(item)">
+					<li v-for="item in menu" :key="item.path || item.name" :class="pmenu.path==item.path?'active':''" @click="showMenu(item)">
 						<el-icon><component :is="item.meta.icon || 'el-icon-menu'" /></el-icon>
 						<span>{{ item.meta.title }}</span>
 					</li>
@@ -138,7 +138,7 @@
 				<div class="adminui-side-split-scroll">
 					<el-scrollbar>
 						<ul>
-							<li v-for="item in menu" :key="item" :class="pmenu.path==item.path?'active':''"
+							<li v-for="item in menu" :key="item.path || item.name" :class="pmenu.path==item.path?'active':''"
 								@click="showMenu(item)">
 								<el-icon><component :is="item.meta.icon || el-icon-menu" /></el-icon>
 								<p>{{ item.meta.title }}</p>
