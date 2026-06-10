@@ -4,8 +4,14 @@
 			<template #header>
 				<div class="card-header">
 					<span>个人事务管理</span>
-					<el-button type="primary" size="small" icon="el-icon-plus" @click="$router.push({ name: 'eventAdd' })">新建事务</el-button>
-					<el-button size="small" icon="el-icon-date" @click="$router.push({ name: 'eventCalendar' })">日历视图</el-button>
+					<div class="card-header-actions">
+						<el-button type="primary" size="small" @click="$router.push({ name: 'eventAdd' })">
+							<el-icon><Plus /></el-icon>新建事务
+						</el-button>
+						<el-button size="small" @click="$router.push({ name: 'eventCalendar' })">
+							<el-icon><Calendar /></el-icon>日历视图
+						</el-button>
+					</div>
 				</div>
 			</template>
 
@@ -167,9 +173,15 @@
 <script>
 import { eventList, deleteEvent, completeEvent, getEventStatistics } from '@/api/event'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { Plus, Calendar } from '@element-plus/icons-vue'
 
 export default {
 	name: 'EventList',
+
+	components: {
+		Plus,
+		Calendar
+	},
 
 	created() {
 		this.getList()
@@ -438,8 +450,10 @@ export default {
 		font-size: 16px;
 	}
 
-	.el-button {
+	.card-header-actions {
 		margin-left: auto;
+		display: flex;
+		gap: 8px;
 	}
 }
 

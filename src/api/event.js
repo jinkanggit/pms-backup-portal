@@ -32,6 +32,14 @@ export function updateEvent(data) {
   })
 }
 
+export function updateEventTime(data) {
+  return request({
+    url: '/event/updateTime',
+    method: 'post',
+    data
+  })
+}
+
 export function deleteEvent(eventId) {
   return request({
     url: '/event/delete',

@@ -36,18 +36,3 @@ export function deleteBackup(sqlFileName) {
     method: 'delete'
   })
 }
-
-export function restoreBackup(sqlFileName) {
-  return request({
-    url: '/database/restore/' + sqlFileName,
-    method: 'post'
-  })
-}
-
-export function uploadAndRestore(formData) {
-  return request({
-    url: '/database/upload-restore',
-    method: 'post',
-    data: formData
-  })
-}

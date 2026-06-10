@@ -114,7 +114,7 @@
 					} else {
 						ElNotification.error({
 							title: '登录失败',
-							message: res.message || '用户名或密码错误'
+							message: res.msg || res.message || '用户名或密码错误'
 						})
 					}
 				} catch (e) {

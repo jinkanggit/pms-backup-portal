@@ -1,199 +1,470 @@
 <template>
   <div class="note-container">
-    <el-card class="box-card">
-      <template #header>
-        <div class="card-header">
-          <span>笔记管理</span>
-          <el-button type="primary" size="small" @click="handleAdd">新建笔记</el-button>
-        </div>
-      </template>
+    <!-- 左侧目录面板 -->
+    <div class="note-sidebar" :style="{ width: sidebarWidth + 'px' }">
+      <div class="sidebar-header">
+        <span class="sidebar-title">笔记管理</span>
+        <el-dropdown trigger="click" @command="handleAddCommand">
+          <el-button type="primary" size="small" :icon="Plus">新建</el-button>
+          <template #dropdown>
+            <el-dropdown-menu>
+              <el-dropdown-item command="note">新建笔记</el-dropdown-item>
+              <el-dropdown-item command="folder">新建文件夹</el-dropdown-item>
+            </el-dropdown-menu>
+          </template>
+        </el-dropdown>
+      </div>
+      <!-- 搜索框 -->
+      <div class="sidebar-search">
+        <el-input v-model="searchKeyword" placeholder="搜索笔记..." clearable size="small" @input="handleSearch">
+          <template #prefix><el-icon><el-icon-search /></el-icon></template>
+        </el-input>
+      </div>
+      <!-- 目录树 -->
+      <div class="sidebar-tree" v-loading="treeLoading">
+        <el-tree
+          ref="treeRef"
+          :data="treeData"
+          node-key="key"
+          :props="treeProps"
+          highlight-current
+          :expand-on-click-node="false"
+          default-expand-all
+          @node-click="handleNodeClick"
+          @node-contextmenu="handleContextMenu"
+        >
+          <template #default="{ data }">
+            <span class="tree-node" :class="{ 'is-deleted': false }">
+              <el-icon class="tree-node-icon">
+                <el-icon-folder v-if="data.type === 'folder'" />
+                <el-icon-document v-else />
+              </el-icon>
+              <span class="tree-node-label">{{ data.label }}</span>
+              <span class="tree-node-actions">
+                <el-icon v-if="data.type === 'folder'" @click.stop="handleAddSubFolder(data)"><el-icon-plus /></el-icon>
+                <el-icon @click.stop="handleRenameNode(data)"><el-icon-edit /></el-icon>
+                <el-icon @click.stop="handleDeleteNode(data)"><el-icon-delete /></el-icon>
+              </span>
+            </span>
+          </template>
+        </el-tree>
+        <el-empty v-if="!treeLoading && treeData.length === 0" description="暂无笔记" :image-size="60" />
+      </div>
+    </div>
 
-      <!-- 搜索栏 -->
-      <div class="search-bar">
-        <el-form :inline="true" :model="searchForm" size="small">
-          <el-form-item>
-            <el-input v-model="searchForm.keyword" placeholder="搜索标题或内容" clearable style="width: 220px" @keyup.enter="handleSearch">
-              <template #prefix><el-icon><Search /></el-icon></template>
-            </el-input>
-          </el-form-item>
-          <el-form-item>
-            <el-select v-model="searchForm.categoryId" placeholder="选择分类" clearable style="width: 150px">
-              <el-option v-for="c in categoryList" :key="c.categoryId" :label="c.categoryName" :value="c.categoryId" />
-            </el-select>
-          </el-form-item>
-          <el-form-item>
-            <el-select v-model="searchForm.tagId" placeholder="选择标签" clearable style="width: 150px">
-              <el-option v-for="t in tagList" :key="t.id" :label="t.tagName" :value="t.id" />
-            </el-select>
-          </el-form-item>
-          <el-form-item>
-            <el-button type="primary" @click="handleSearch">搜索</el-button>
-            <el-button @click="handleReset">重置</el-button>
-          </el-form-item>
-        </el-form>
+    <!-- 拖拽调整宽度 -->
+    <div class="sidebar-resizer" @mousedown="startResize"></div>
+
+    <!-- 右侧编辑面板 -->
+    <div class="note-main">
+      <!-- 未选中状态 -->
+      <div v-if="!currentNote" class="note-empty">
+        <el-icon class="empty-icon"><el-icon-notebook /></el-icon>
+        <p>选择或新建一个笔记开始编辑</p>
       </div>
 
-      <!-- 笔记列表 -->
-      <div v-loading="loading" class="note-list">
-        <el-empty v-if="noteList.length === 0 && !loading" description="暂无笔记，点击新建开始记录" />
-        <div class="note-grid">
-          <div v-for="note in noteList" :key="note.noteId" class="note-card" @click="handleEdit(note.noteId)">
-            <div class="note-card-header">
-              <span class="note-title">
-                <el-icon v-if="note.isPinned" style="color:#e6a23c;margin-right:4px"><Star /></el-icon>
-                {{ note.title || '无标题' }}
-              </span>
-              <el-dropdown trigger="click" @command="handleCommand($event, note)" @click.stop>
-                <el-icon class="note-more"><MoreFilled /></el-icon>
-                <template #dropdown>
-                  <el-dropdown-menu>
-                    <el-dropdown-item command="edit">编辑</el-dropdown-item>
-                    <el-dropdown-item command="pin">{{ note.isPinned ? '取消置顶' : '置顶' }}</el-dropdown-item>
-                    <el-dropdown-item command="convert">转为文章</el-dropdown-item>
-                    <el-dropdown-item command="delete" divided style="color:#f56c6c">删除</el-dropdown-item>
-                  </el-dropdown-menu>
-                </template>
-              </el-dropdown>
-            </div>
-            <div class="note-summary">{{ note.summary || '暂无摘要' }}</div>
-            <div class="note-footer">
-              <div class="note-tags">
-                <el-tag v-for="name in (note.tagNameList || []).slice(0, 3)" :key="name" size="small" type="info" style="margin-right:4px">{{ name }}</el-tag>
-                <el-tag v-if="(note.tagNameList || []).length > 3" size="small" type="info">+{{ note.tagNameList.length - 3 }}</el-tag>
-              </div>
-              <span class="note-time">{{ formatDate(note.updateTime) }}</span>
-            </div>
+      <!-- 编辑状态 -->
+      <div v-else class="note-editor">
+        <div class="editor-header">
+          <el-input v-model="currentNote.title" placeholder="输入笔记标题..." class="title-input" size="large" @blur="handleAutoSave" />
+          <div class="editor-actions">
+            <el-switch v-model="currentNote.isPinned" active-text="置顶" size="small" @change="handleAutoSave" />
+            <el-button size="small" @click="handleConvertToArticle">转为文章</el-button>
+            <el-button type="danger" size="small" @click="handleDeleteNote">删除</el-button>
           </div>
         </div>
+        <div class="editor-body">
+          <MdEditor v-model="currentNote.content" :language="'zh-CN'" :style="{ height: editorHeight }" @onHtmlChanged="onHtmlChanged" @onSave="handleAutoSave" />
+        </div>
+        <div class="editor-footer">
+          <span class="save-status" :class="saveStatus">{{ saveStatusText }}</span>
+          <span class="update-time">最后编辑: {{ formatDate(currentNote.updateTime) }}</span>
+        </div>
       </div>
+    </div>
 
-      <!-- 分页 -->
-      <div class="pagination-wrapper" v-if="total > 0">
-        <el-pagination
-          v-model:current-page="currentPage"
-          v-model:page-size="pageSize"
-          :total="total"
-          :page-sizes="[12, 24, 48]"
-          layout="total, sizes, prev, pager, next"
-          @size-change="handleSizeChange"
-          @current-change="handlePageChange"
-        />
-      </div>
-    </el-card>
+    <!-- 右键菜单 -->
+    <div v-if="contextMenu.visible" class="context-menu" :style="{ left: contextMenu.x + 'px', top: contextMenu.y + 'px' }">
+      <div v-if="contextMenu.data?.type === 'folder'" class="context-menu-item" @click="handleAddSubFolder(contextMenu.data)">新建子文件夹</div>
+      <div v-if="contextMenu.data?.type === 'folder'" class="context-menu-item" @click="handleAddNoteInFolder(contextMenu.data)">新建笔记</div>
+      <div class="context-menu-item" @click="handleRenameNode(contextMenu.data)">重命名</div>
+      <div class="context-menu-item danger" @click="handleDeleteNode(contextMenu.data)">删除</div>
+    </div>
   </div>
 </template>
 
 <script>
-import { noteList, deleteNote, convertToArticle, updateNote } from '@/api/note'
-import { findAllCategory } from '@/api/category'
-import { tagList as getTagList } from '@/api/tag'
+import { MdEditor } from 'md-editor-v3'
+import 'md-editor-v3/lib/style.css'
+import { Plus } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Search, Star, MoreFilled } from '@element-plus/icons-vue'
+import {
+  getFolderTree, createFolder, updateFolder, deleteFolder,
+  getNoteById, createNote, updateNote, deleteNote, convertToArticle
+} from '@/api/note'
 
 export default {
-  name: 'noteList',
-  components: { Search, Star, MoreFilled },
+  name: 'NoteList',
+  components: { MdEditor },
   data() {
     return {
-      loading: false,
-      noteList: [],
-      total: 0,
-      currentPage: 1,
-      pageSize: 12,
-      searchForm: {
-        keyword: '',
-        categoryId: null,
-        tagId: null
-      },
-      categoryList: [],
-      tagList: []
+      Plus,
+      sidebarWidth: 260,
+      treeLoading: false,
+      treeData: [],
+      treeProps: { children: 'children', label: 'label' },
+      searchKeyword: '',
+      currentNote: null,
+      originalContent: '',
+      originalTitle: '',
+      saveStatus: '',
+      saveTimer: null,
+      editorHeight: '500px',
+      contextMenu: { visible: false, x: 0, y: 0, data: null }
+    }
+  },
+  computed: {
+    saveStatusText() {
+      if (this.saveStatus === 'saving') return '保存中...'
+      if (this.saveStatus === 'saved') return '已保存'
+      if (this.saveStatus === 'error') return '保存失败'
+      return ''
     }
   },
   created() {
-    this.getList()
-    this.loadCategories()
-    this.loadTags()
+    this.loadTree()
+    this.calcEditorHeight()
+    window.addEventListener('resize', this.calcEditorHeight)
+    document.addEventListener('click', this.hideContextMenu)
+    document.addEventListener('keydown', this.handleKeydown)
+  },
+  beforeUnmount() {
+    window.removeEventListener('resize', this.calcEditorHeight)
+    document.removeEventListener('click', this.hideContextMenu)
+    document.removeEventListener('keydown', this.handleKeydown)
+    if (this.saveTimer) clearTimeout(this.saveTimer)
   },
   methods: {
-    getList() {
-      this.loading = true
-      const data = {
-        body: {
-          keyword: this.searchForm.keyword || undefined,
-          categoryId: this.searchForm.categoryId || undefined,
-          tagId: this.searchForm.tagId || undefined
-        },
-        page: this.currentPage,
-        size: this.pageSize
+    calcEditorHeight() {
+      this.editorHeight = (window.innerHeight - 180) + 'px'
+    },
+    // ===== 目录树 =====
+    async loadTree() {
+      this.treeLoading = true
+      try {
+        const response = await getFolderTree()
+        const data = response.data || response || []
+        this.treeData = this.addKeys(data)
+      } catch (e) {
+        console.error('加载目录树失败', e)
+      } finally {
+        this.treeLoading = false
       }
-      noteList(data).then(response => {
-        const result = response.data || response
-        this.noteList = result.result || []
-        this.total = result.totalSize || 0
-        this.loading = false
-      }).catch(() => {
-        this.loading = false
+    },
+    addKeys(nodes) {
+      return nodes.map(n => {
+        n.key = n.type + '_' + n.id
+        if (n.children && n.children.length > 0) {
+          n.children = this.addKeys(n.children)
+        }
+        return n
       })
     },
-    loadCategories() {
-      findAllCategory().then(response => {
-        this.categoryList = response.data || []
-      }).catch(() => {})
-    },
-    loadTags() {
-      getTagList({}).then(response => {
-        const result = response.data || response
-        const tags = result.result || result || []
-        this.tagList = tags.map(t => ({ id: t.id, tagName: t.tagName }))
-      }).catch(() => {})
-    },
-    handleSearch() {
-      this.currentPage = 1
-      this.getList()
-    },
-    handleReset() {
-      this.searchForm = { keyword: '', categoryId: null, tagId: null }
-      this.currentPage = 1
-      this.getList()
-    },
-    handleAdd() {
-      this.$router.push('/note/edit')
-    },
-    handleEdit(noteId) {
-      this.$router.push('/note/edit/' + noteId)
-    },
-    handleCommand(command, note) {
-      if (command === 'edit') {
-        this.handleEdit(note.noteId)
-      } else if (command === 'pin') {
-        updateNote({ noteId: note.noteId, isPinned: !note.isPinned }).then(() => {
-          ElMessage.success(note.isPinned ? '已取消置顶' : '已置顶')
-          this.getList()
-        }).catch(() => ElMessage.error('操作失败'))
-      } else if (command === 'convert') {
-        ElMessageBox.confirm('将此笔记转为文章草稿？', '提示', { type: 'info' }).then(() => {
-          convertToArticle(note.noteId).then(() => {
-            ElMessage.success('已转为文章草稿，可在博客管理中查看')
-          }).catch(() => ElMessage.error('转换失败'))
-        }).catch(() => {})
-      } else if (command === 'delete') {
-        ElMessageBox.confirm('确定删除此笔记？', '提示', { type: 'warning' }).then(() => {
-          deleteNote(note.noteId).then(() => {
-            ElMessage.success('删除成功')
-            this.getList()
-          }).catch(() => ElMessage.error('删除失败'))
-        }).catch(() => {})
+    handleNodeClick(data) {
+      if (data.type === 'note') {
+        this.loadNote(data.id)
       }
     },
-    handleSizeChange(size) {
-      this.pageSize = size
-      this.currentPage = 1
-      this.getList()
+    async loadNote(id) {
+      // 自动保存当前笔记
+      if (this.currentNote && this.currentNote.noteId) {
+        await this.doSave()
+      }
+      try {
+        const response = await getNoteById(id)
+        const data = response.data || response
+        this.currentNote = {
+          noteId: data.noteId,
+          title: data.title || '',
+          content: data.content || '',
+          contentHtml: data.contentHtml || '',
+          isPinned: data.isPinned || false,
+          folderId: data.folderId,
+          sortOrder: data.sortOrder,
+          updateTime: data.updateTime
+        }
+        this.originalContent = this.currentNote.content
+        this.originalTitle = this.currentNote.title
+        this.saveStatus = 'saved'
+      } catch (e) {
+        ElMessage.error('加载笔记失败')
+      }
     },
-    handlePageChange(page) {
-      this.currentPage = page
-      this.getList()
+    // ===== 新建操作 =====
+    handleAddCommand(command) {
+      if (command === 'note') this.handleAddNote()
+      else if (command === 'folder') this.handleAddFolder()
     },
+    async handleAddNote(folderId) {
+      // 自动保存当前笔记
+      if (this.currentNote && this.currentNote.noteId) {
+        await this.doSave()
+      }
+      try {
+        const response = await createNote({
+          title: '无标题',
+          content: '',
+          contentHtml: '',
+          isPinned: false,
+          folderId: folderId || 0,
+          sortOrder: 0
+        })
+        const data = response.data || response
+        this.currentNote = {
+          noteId: data.noteId,
+          title: data.title || '',
+          content: data.content || '',
+          contentHtml: data.contentHtml || '',
+          isPinned: data.isPinned || false,
+          folderId: data.folderId,
+          sortOrder: data.sortOrder,
+          updateTime: data.updateTime
+        }
+        this.originalContent = ''
+        this.originalTitle = ''
+        this.saveStatus = 'saved'
+        this.loadTree()
+        // 选中新节点
+        this.$nextTick(() => {
+          this.selectTreeNode('note', data.noteId)
+        })
+      } catch (e) {
+        ElMessage.error('新建笔记失败')
+      }
+    },
+    handleAddNoteInFolder(data) {
+      this.handleAddNote(data.id)
+      this.hideContextMenu()
+    },
+    async handleAddFolder(parentId) {
+      try {
+        const { value } = await ElMessageBox.prompt('请输入文件夹名称', '新建文件夹', {
+          confirmButtonText: '确定',
+          cancelButtonText: '取消',
+          inputValue: '新文件夹'
+        })
+        await createFolder(value, parentId || 0)
+        ElMessage.success('创建成功')
+        this.loadTree()
+      } catch (e) {
+        if (e !== 'cancel') ElMessage.error('创建失败')
+      }
+    },
+    handleAddSubFolder(data) {
+      this.handleAddFolder(data.id)
+      this.hideContextMenu()
+    },
+    // ===== 重命名/删除 =====
+    async handleRenameNode(data) {
+      this.hideContextMenu()
+      try {
+        const { value } = await ElMessageBox.prompt('请输入新名称', '重命名', {
+          confirmButtonText: '确定',
+          cancelButtonText: '取消',
+          inputValue: data.label
+        })
+        if (data.type === 'folder') {
+          await updateFolder(data.id, value)
+        } else {
+          // 笔记重命名
+          if (this.currentNote && this.currentNote.noteId === data.id) {
+            this.currentNote.title = value
+            await this.doSave()
+          } else {
+            await updateNote({ noteId: data.id, title: value })
+          }
+        }
+        ElMessage.success('重命名成功')
+        this.loadTree()
+      } catch (e) {
+        if (e !== 'cancel') ElMessage.error('重命名失败')
+      }
+    },
+    async handleDeleteNode(data) {
+      this.hideContextMenu()
+      try {
+        await ElMessageBox.confirm(
+          data.type === 'folder' ? '确定删除该文件夹？文件夹下的笔记将移至根目录。' : '确定删除该笔记？',
+          '提示',
+          { confirmButtonText: '确定', cancelButtonText: '取消', type: 'warning' }
+        )
+        if (data.type === 'folder') {
+          await deleteFolder(data.id)
+        } else {
+          await deleteNote(data.id)
+          if (this.currentNote && this.currentNote.noteId === data.id) {
+            this.currentNote = null
+          }
+        }
+        ElMessage.success('删除成功')
+        this.loadTree()
+      } catch (e) {
+        if (e !== 'cancel') ElMessage.error('删除失败')
+      }
+    },
+    // ===== 笔记操作 =====
+    async handleDeleteNote() {
+      try {
+        await ElMessageBox.confirm('确定删除该笔记？', '提示', { type: 'warning' })
+        await deleteNote(this.currentNote.noteId)
+        ElMessage.success('删除成功')
+        this.currentNote = null
+        this.loadTree()
+      } catch (e) {
+        if (e !== 'cancel') ElMessage.error('删除失败')
+      }
+    },
+    async handleConvertToArticle() {
+      try {
+        await ElMessageBox.confirm('将此笔记转为文章草稿？', '转为文章', { type: 'info' })
+        await convertToArticle(this.currentNote.noteId)
+        ElMessage.success('已转为文章草稿')
+      } catch (e) {
+        if (e !== 'cancel') ElMessage.error('转换失败')
+      }
+    },
+    // ===== 自动保存 =====
+    onHtmlChanged(html) {
+      if (this.currentNote) {
+        this.currentNote.contentHtml = html
+      }
+      this.scheduleAutoSave()
+    },
+    handleAutoSave() {
+      this.scheduleAutoSave()
+    },
+    scheduleAutoSave() {
+      if (this.saveTimer) clearTimeout(this.saveTimer)
+      this.saveTimer = setTimeout(() => {
+        this.doSave()
+      }, 2000)
+    },
+    async doSave() {
+      if (!this.currentNote || !this.currentNote.noteId) return
+      // 检查是否有变更
+      if (this.currentNote.content === this.originalContent && this.currentNote.title === this.originalTitle && this.saveStatus === 'saved') return
+
+      this.saveStatus = 'saving'
+      try {
+        await updateNote({
+          noteId: this.currentNote.noteId,
+          title: this.currentNote.title,
+          content: this.currentNote.content,
+          contentHtml: this.currentNote.contentHtml,
+          isPinned: this.currentNote.isPinned
+        })
+        this.originalContent = this.currentNote.content
+        this.originalTitle = this.currentNote.title
+        this.saveStatus = 'saved'
+        // 更新目录树中的标题
+        this.updateTreeNodeLabel(this.currentNote.noteId, this.currentNote.title)
+      } catch (e) {
+        this.saveStatus = 'error'
+      }
+    },
+    updateTreeNodeLabel(noteId, newLabel) {
+      const updateLabel = (nodes) => {
+        for (const node of nodes) {
+          if (node.type === 'note' && node.id === noteId) {
+            node.label = newLabel || '无标题'
+            return true
+          }
+          if (node.children && updateLabel(node.children)) return true
+        }
+        return false
+      }
+      updateLabel(this.treeData)
+    },
+    selectTreeNode(type, id) {
+      const key = type + '_' + id
+      this.$nextTick(() => {
+        if (this.$refs.treeRef) {
+          this.$refs.treeRef.setCurrentKey(key)
+        }
+      })
+    },
+    // ===== 搜索 =====
+    handleSearch() {
+      if (!this.searchKeyword.trim()) {
+        this.loadTree()
+        return
+      }
+      // 前端过滤树节点
+      this.filterTree(this.searchKeyword)
+    },
+    filterTree(keyword) {
+      const kw = keyword.toLowerCase()
+      const filter = (nodes) => {
+        return nodes.filter(node => {
+          if (node.type === 'note') {
+            return node.label.toLowerCase().includes(kw)
+          }
+          // 文件夹：如果子节点有匹配则保留
+          if (node.children) {
+            node.children = filter(node.children)
+            return node.children.length > 0 || node.label.toLowerCase().includes(kw)
+          }
+          return node.label.toLowerCase().includes(kw)
+        })
+      }
+      this.loadTree().then(() => {
+        this.treeData = filter(this.treeData)
+      })
+    },
+    // ===== 右键菜单 =====
+    handleContextMenu(event, data) {
+      event.preventDefault()
+      this.contextMenu = {
+        visible: true,
+        x: event.clientX,
+        y: event.clientY,
+        data: data.data || data
+      }
+    },
+    hideContextMenu() {
+      this.contextMenu.visible = false
+    },
+    // ===== 快捷键 =====
+    handleKeydown(e) {
+      // Ctrl+S 保存
+      if (e.ctrlKey && e.key === 's') {
+        e.preventDefault()
+        this.doSave()
+      }
+      // Ctrl+N 新建笔记
+      if (e.ctrlKey && e.key === 'n') {
+        e.preventDefault()
+        this.handleAddNote()
+      }
+    },
+    // ===== 拖拽调整宽度 =====
+    startResize(e) {
+      const startX = e.clientX
+      const startWidth = this.sidebarWidth
+      const onMouseMove = (ev) => {
+        const newWidth = startWidth + (ev.clientX - startX)
+        if (newWidth >= 180 && newWidth <= 500) {
+          this.sidebarWidth = newWidth
+        }
+      }
+      const onMouseUp = () => {
+        document.removeEventListener('mousemove', onMouseMove)
+        document.removeEventListener('mouseup', onMouseUp)
+      }
+      document.addEventListener('mousemove', onMouseMove)
+      document.addEventListener('mouseup', onMouseUp)
+    },
+    // ===== 工具方法 =====
     formatDate(dateStr) {
       if (!dateStr) return ''
       const d = new Date(dateStr)
@@ -209,124 +480,225 @@ export default {
 }
 </script>
 
-<style scoped>
+<style lang="scss" scoped>
 .note-container {
-  padding: 15px;
+  display: flex;
   height: calc(100vh - 60px);
+  padding: 15px;
   box-sizing: border-box;
+  gap: 0;
 }
 
-.box-card {
-  height: 100%;
+.note-sidebar {
+  background: #fff;
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: 8px 0 0 8px;
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  flex-shrink: 0;
 }
 
-.box-card :deep(.el-card__body) {
-  flex: 1;
-  overflow-y: auto;
-  padding: 16px;
-}
-
-.card-header {
+.sidebar-header {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--el-border-color-lighter);
 }
 
-.search-bar {
-  margin-bottom: 16px;
-}
-
-.note-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-  gap: 16px;
-}
-
-.note-card {
-  border: 1px solid #ebeef5;
-  border-radius: 8px;
-  padding: 16px;
-  cursor: pointer;
-  transition: all 0.3s;
-  display: flex;
-  flex-direction: column;
-  min-height: 140px;
-}
-
-.note-card:hover {
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
-  transform: translateY(-2px);
-}
-
-.note-card-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  margin-bottom: 8px;
-}
-
-.note-title {
+.sidebar-title {
   font-size: 15px;
   font-weight: 600;
   color: #303133;
+}
+
+.sidebar-search {
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--el-border-color-lighter);
+}
+
+.sidebar-tree {
   flex: 1;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-y: auto;
+  padding: 8px 0;
+}
+
+.tree-node {
   display: flex;
   align-items: center;
-}
-
-.note-more {
-  cursor: pointer;
-  color: #909399;
-  padding: 4px;
-}
-
-.note-more:hover {
-  color: #409eff;
-}
-
-.note-summary {
+  flex: 1;
   font-size: 13px;
-  color: #909399;
-  line-height: 1.6;
+  overflow: hidden;
+
+  .tree-node-icon {
+    margin-right: 6px;
+    color: #909399;
+    flex-shrink: 0;
+  }
+
+  .tree-node-label {
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .tree-node-actions {
+    display: none;
+    align-items: center;
+    gap: 2px;
+    margin-left: 8px;
+    flex-shrink: 0;
+
+    .el-icon {
+      font-size: 14px;
+      color: #909399;
+      padding: 2px;
+      border-radius: 4px;
+      cursor: pointer;
+
+      &:hover {
+        color: var(--el-color-primary);
+        background: var(--el-color-primary-light-9);
+      }
+    }
+  }
+
+  &:hover .tree-node-actions {
+    display: flex;
+  }
+}
+
+.sidebar-resizer {
+  width: 4px;
+  cursor: col-resize;
+  background: var(--el-border-color-lighter);
+  transition: background 0.2s;
+
+  &:hover {
+    background: var(--el-color-primary);
+  }
+}
+
+.note-main {
+  flex: 1;
+  background: #fff;
+  border: 1px solid var(--el-border-color-lighter);
+  border-left: none;
+  border-radius: 0 8px 8px 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.note-empty {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  color: #c0c4cc;
+
+  .empty-icon {
+    font-size: 64px;
+    margin-bottom: 16px;
+  }
+
+  p {
+    font-size: 14px;
+  }
+}
+
+.note-editor {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.editor-header {
+  display: flex;
+  align-items: center;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--el-border-color-lighter);
+  gap: 12px;
+
+  .title-input {
+    flex: 1;
+  }
+
+  .title-input :deep(.el-input__inner) {
+    font-size: 18px;
+    font-weight: 600;
+    border: none;
+  }
+
+  .title-input :deep(.el-input__wrapper) {
+    box-shadow: none !important;
+  }
+
+  .editor-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+}
+
+.editor-body {
   flex: 1;
   overflow: hidden;
-  text-overflow: ellipsis;
-  display: -webkit-box;
-  -webkit-line-clamp: 3;
-  -webkit-box-orient: vertical;
-  margin-bottom: 12px;
 }
 
-.note-footer {
+.editor-footer {
   display: flex;
   justify-content: space-between;
   align-items: center;
-}
-
-.note-tags {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 2px;
-}
-
-.note-time {
+  padding: 6px 16px;
+  border-top: 1px solid var(--el-border-color-lighter);
   font-size: 12px;
-  color: #c0c4cc;
-  white-space: nowrap;
+  color: #909399;
+
+  .save-status {
+    &.saving { color: var(--el-color-primary); }
+    &.saved { color: var(--el-color-success); }
+    &.error { color: var(--el-color-danger); }
+  }
+
+  .update-time {
+    color: #c0c4cc;
+  }
 }
 
-.pagination-wrapper {
-  display: flex;
-  justify-content: center;
-  margin-top: 20px;
-  padding-top: 16px;
-  border-top: 1px solid #f0f0f0;
+// 右键菜单
+.context-menu {
+  position: fixed;
+  background: #fff;
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: 6px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.12);
+  padding: 4px 0;
+  z-index: 9999;
+  min-width: 140px;
+}
+
+.context-menu-item {
+  padding: 8px 16px;
+  font-size: 13px;
+  color: #303133;
+  cursor: pointer;
+
+  &:hover {
+    background: var(--el-color-primary-light-9);
+    color: var(--el-color-primary);
+  }
+
+  &.danger {
+    color: var(--el-color-danger);
+    &:hover {
+      background: var(--el-color-danger-light-9);
+    }
+  }
 }
 </style>

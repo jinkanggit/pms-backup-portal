@@ -1,14 +1,22 @@
 <template>
   <el-card shadow="never">
     <div class="album-header">
-      <h2>相册管理</h2>
-      <el-button type="primary" @click="openDialog()">新建相册</el-button>
+      <h2>图库管理</h2>
+      <div class="album-header-actions">
+        <el-radio-group v-model="displaySize" size="small">
+          <el-radio-button label="small">小</el-radio-button>
+          <el-radio-button label="medium">中</el-radio-button>
+          <el-radio-button label="large">大</el-radio-button>
+        </el-radio-group>
+        <el-button @click="loadAlbums" :loading="loading"><el-icon><el-icon-refresh /></el-icon>刷新</el-button>
+        <el-button type="primary" @click="openDialog()">新建相册</el-button>
+      </div>
     </div>
     <!-- Album cards grid -->
-    <div class="album-grid" v-loading="loading">
+    <div class="album-grid" v-loading="loading" :class="'grid-' + displaySize">
       <div class="album-card" v-for="album in albumList" :key="album.id" @click="goDetail(album)">
-        <div class="album-cover">
-          <el-image :src="album.albumPhotoPath" fit="cover" style="width:100%;height:200px">
+        <div class="album-cover" :class="'cover-' + displaySize">
+          <el-image :src="album.albumPhotoPath" fit="cover" :style="{width:'100%', height: coverHeight}">
             <template #error><div class="image-placeholder"><el-icon><el-icon-picture /></el-icon></div></template>
           </el-image>
         </div>
@@ -69,7 +77,7 @@
 </template>
 
 <script>
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElMessage, ElMessageBox, ElLoading } from 'element-plus'
 import { getAlbumPage, saveOrUpdate, deleteAlbum } from '@/api/album'
 import { upload as uploadPhoto } from '@/api/photo'
 
@@ -86,6 +94,7 @@ export default {
       dialogVisible: false,
       editAlbum: null,
       coverTab: 'upload',
+      displaySize: 'medium',
       formData: {
         albumName: '',
         description: '',
@@ -95,6 +104,12 @@ export default {
   },
   created() {
     this.loadAlbums()
+  },
+  computed: {
+    coverHeight() {
+      const heights = { small: '140px', medium: '200px', large: '280px' }
+      return heights[this.displaySize] || '200px'
+    }
   },
   methods: {
     async loadAlbums() {
@@ -118,9 +133,36 @@ export default {
     },
     async handleCoverChange(file) {
       if (!file || !file.raw) return
+      // 编辑相册时使用已有albumId，新建相册时先创建相册获取albumId
+      let targetAlbumId = this.editAlbum ? this.editAlbum.id : null
+      if (!targetAlbumId) {
+        // 新建相册：先保存相册获取ID
+        if (!this.formData.albumName) {
+          ElMessage.warning('请先输入相册名称')
+          return
+        }
+        try {
+          const createRes = await saveOrUpdate({
+            albumName: this.formData.albumName,
+            description: this.formData.description || '',
+            albumPhotoPath: ''
+          })
+          if (createRes && createRes.data && createRes.data.id) {
+            targetAlbumId = createRes.data.id
+            this.editAlbum = createRes.data
+            this.formData.id = createRes.data.id
+          } else {
+            ElMessage.error('创建相册失败，无法上传封面')
+            return
+          }
+        } catch (error) {
+          ElMessage.error('创建相册失败，无法上传封面')
+          return
+        }
+      }
       const formData = new FormData()
       formData.append('file', file.raw)
-      formData.append('albumId', 0) // 封面图临时用0
+      formData.append('albumId', targetAlbumId)
       try {
         const res = await uploadPhoto(formData)
         if (res && res.data && res.data.originalPhotoPath) {
@@ -178,9 +220,14 @@ export default {
           cancelButtonText: '取消',
           type: 'warning'
         })
-        await deleteAlbum({ id: album.id })
-        ElMessage.success('删除成功')
-        this.loadAlbums()
+        const loadingInstance = ElLoading.service({ lock: true, text: '正在删除相册...', background: 'rgba(0,0,0,0.7)' })
+        try {
+          await deleteAlbum({ id: album.id })
+          ElMessage.success('删除成功')
+          this.loadAlbums()
+        } finally {
+          loadingInstance.close()
+        }
       } catch (error) {
         if (error !== 'cancel') {
           ElMessage.error('删除失败')
@@ -208,11 +255,19 @@ export default {
   }
 }
 
+.album-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
 .album-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
   gap: 20px;
   min-height: 200px;
+  &.grid-small { grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); }
+  &.grid-medium { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+  &.grid-large { grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); }
 }
 
 .album-card {
@@ -230,20 +285,24 @@ export default {
 
 .album-cover {
   width: 100%;
-  height: 200px;
   overflow: hidden;
   background-color: #f5f7fa;
+  &.cover-small { height: 140px; }
+  &.cover-medium { height: 200px; }
+  &.cover-large { height: 280px; }
 }
 
 .image-placeholder {
   width: 100%;
-  height: 200px;
   display: flex;
   align-items: center;
   justify-content: center;
   background-color: #f5f7fa;
   color: #c0c4cc;
   font-size: 40px;
+  &.cover-small { height: 140px; }
+  &.cover-medium { height: 200px; }
+  &.cover-large { height: 280px; }
 }
 
 .album-info {

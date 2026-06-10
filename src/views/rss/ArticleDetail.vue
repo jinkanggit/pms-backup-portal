@@ -124,6 +124,10 @@ export default {
         window.removeEventListener('scroll', this.handleScroll)
         this.sendReadRecord()
     },
+    deactivated() {
+        this.saveReadingProgress()
+        this.sendReadRecord()
+    },
     methods: {
         async loadArticle() {
             try {
@@ -136,6 +140,9 @@ export default {
                     await markArticleAsRead(this.articleId)
                     this.article.isRead = true
                 }
+
+                // 记录阅读（进入页面时即记录）
+                recordRead(this.articleId, 0, 0).catch(() => {})
 
                 // 加载阅读进度
                 this.loadReadingProgress()
@@ -162,13 +169,22 @@ export default {
         },
         goToPrev() {
             if (this.prevArticleId) {
-                this.$router.push({ name: 'RssArticleDetail', params: { id: this.prevArticleId } })
+                this.switchArticle(this.prevArticleId)
             }
         },
         goToNext() {
             if (this.nextArticleId) {
-                this.$router.push({ name: 'RssArticleDetail', params: { id: this.nextArticleId } })
+                this.switchArticle(this.nextArticleId)
             }
+        },
+        async switchArticle(newId) {
+            this.saveReadingProgress()
+            this.sendReadRecord()
+            this.articleId = newId
+            this.startReadTime = Date.now()
+            this.readingProgress = null
+            window.scrollTo(0, 0)
+            await this.loadArticle()
         },
         openOriginal() {
             if (this.article?.link) {

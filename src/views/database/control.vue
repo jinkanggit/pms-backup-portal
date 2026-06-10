@@ -4,10 +4,8 @@
       <div class="clearfix">
         <span>数据库维护</span>
         <div style="float:right;display:flex;gap:8px;">
-          <el-upload :show-file-list="false" :before-upload="beforeSqlUpload" :http-request="handleUploadRestore" accept=".sql">
-            <el-button type="warning" size="small" :loading="uploadRestoreLoading">上传恢复</el-button>
-          </el-upload>
-          <el-button type="primary" size="small" @click="backup()">备份数据库</el-button>
+          <el-switch v-model="ossBackupEnabled" active-text="备份到OSS" inactive-text="备份到本地" @change="toggleOssBackup" style="margin-right: 8px;" />
+          <el-button type="primary" size="small" @click="backup()" :loading="backupLoading">备份数据库</el-button>
         </div>
       </div>
     </template>
@@ -43,7 +41,6 @@
       <el-table-column align="center" label="操作" width="240">
         <template #default="scope">
           <el-button type="primary" size="small" @click="downloadBackup(scope.row)">下载</el-button>
-          <el-button type="warning" size="small" @click="restoreBackupFile(scope.row.sqlFileName)">恢复</el-button>
           <el-button type="danger" size="small" @click="deleteBackupFileById(scope.row.sqlFileName)">删除</el-button>
         </template>
       </el-table-column>
@@ -60,17 +57,36 @@
         <pre>{{ currentLog }}</pre>
       </div>
     </el-dialog>
+
+    <!-- 备份进度弹窗 -->
+    <el-dialog title="数据库备份" v-model="progressDialogVisible" width="500px" :close-on-click-modal="false" :close-on-press-escape="false" :show-close="false">
+      <div class="progress-container">
+        <el-progress :percentage="backupProgress" :status="backupStatus" :stroke-width="20" :text-inside="true" />
+        <div class="progress-message">{{ backupMessage }}</div>
+        <div class="progress-log" v-if="progressLogs.length > 0">
+          <div v-for="(log, index) in progressLogs" :key="index" class="progress-log-item">
+            <span class="log-time">{{ log.time }}</span>
+            <span :class="['log-step', log.isError ? 'log-error' : '']">{{ log.message }}</span>
+          </div>
+        </div>
+      </div>
+    </el-dialog>
   </el-card>
 </template>
 
 <script>
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { databaseBackup, databaseBackupList, downloadBackup, getBackupLog, deleteBackup, restoreBackup, uploadAndRestore } from '@/api/database'
+import { databaseBackup, databaseBackupList, downloadBackup, getBackupLog, deleteBackup } from '@/api/database'
+import { getConfigValue, updateConfig } from '@/api/systemConfig'
 
 export default {
   name: 'DatabaseContorl',
   created() {
     this.getList()
+    this.loadOssBackupConfig()
+  },
+  beforeUnmount() {
+    this.closeEventSource()
   },
   data() {
     return {
@@ -85,7 +101,14 @@ export default {
       currentBackup: null,
       currentLog: '',
       logCache: {},
-      uploadRestoreLoading: false
+      ossBackupEnabled: false,
+      backupLoading: false,
+      progressDialogVisible: false,
+      backupProgress: 0,
+      backupMessage: '准备备份...',
+      backupStatus: '',
+      progressLogs: [],
+      eventSource: null
     }
   },
   computed: {
@@ -116,23 +139,74 @@ export default {
       })
     },
     backup() {
-      databaseBackup().then(response => {
-        var rtn = (response && response.data) ? response.data : null
-        if (rtn) {
-          ElMessage.success('数据库备份成功!')
-          this.getList()
-        } else {
-          ElMessage.error('数据库备份失败!')
+      this.backupLoading = true
+      this.progressDialogVisible = true
+      this.backupProgress = 0
+      this.backupMessage = '准备备份...'
+      this.backupStatus = ''
+      this.progressLogs = []
+
+      const url = '/blog/database/backup/stream'
+
+      this.eventSource = new EventSource(url)
+
+      this.eventSource.onmessage = (event) => {
+        try {
+          const data = JSON.parse(event.data)
+          this.backupProgress = data.progress || 0
+          this.backupMessage = data.message || ''
+
+          this.progressLogs.push({
+            time: new Date().toLocaleTimeString(),
+            message: data.message,
+            isError: data.step === 'error'
+          })
+
+          this.$nextTick(() => {
+            const logContainer = this.$el.querySelector('.progress-log')
+            if (logContainer) {
+              logContainer.scrollTop = logContainer.scrollHeight
+            }
+          })
+
+          if (data.step === 'complete') {
+            this.backupStatus = 'success'
+            this.closeEventSource()
+            this.backupLoading = false
+            this.getList()
+            setTimeout(() => {
+              this.progressDialogVisible = false
+            }, 2000)
+          } else if (data.step === 'error' && data.progress >= 0 && data.progress < 100) {
+            this.backupStatus = 'exception'
+          }
+        } catch (e) {
+          // 忽略解析错误
         }
-      }).catch(() => {
-        ElMessage.error('数据库备份失败!')
-      })
+      }
+
+      this.eventSource.onerror = () => {
+        this.backupStatus = 'exception'
+        this.backupMessage = '备份连接中断'
+        this.closeEventSource()
+        this.backupLoading = false
+        if (this.backupProgress === 0) {
+          this.progressDialogVisible = false
+          this.fallbackBackup()
+        }
+      }
     },
     downloadBackup(row) {
       if (!row.saveAddr) {
         ElMessage.error('备份文件路径不存在')
         return
       }
+      // OSS文件直接打开签名URL下载
+      if (row.saveAddr.startsWith('http://') || row.saveAddr.startsWith('https://')) {
+        window.open(row.saveAddr, '_blank')
+        return
+      }
+      // 本地文件通过后端接口下载
       downloadBackup(row.sqlFileName).then(response => {
         if (response && response.data) {
           const blob = new Blob([response.data], { type: 'text/sql;charset=utf-8' })
@@ -212,62 +286,21 @@ export default {
         ElMessage.info('已取消删除')
       })
     },
-    restoreBackupFile(sqlFileName) {
-      ElMessageBox.confirm('恢复操作将覆盖当前数据库，恢复前会自动备份。是否继续？', '危险操作', {
-        confirmButtonText: '确定恢复',
-        cancelButtonText: '取消',
-        type: 'warning',
-        confirmButtonClass: 'el-button--danger'
-      }).then(() => {
-        this.listLoading = true
-        restoreBackup(sqlFileName).then(response => {
-          this.listLoading = false
-          const rtn = (response && response.data) ? response.data : null
-          if (rtn) {
-            ElMessage.success('数据库恢复成功!')
-            this.getList()
-          } else {
-            ElMessage.error('数据库恢复失败!')
-          }
-        }).catch(() => {
-          this.listLoading = false
-          ElMessage.error('数据库恢复失败!')
-        })
+    loadOssBackupConfig() {
+      getConfigValue('oss.qiniu.backupEnabled').then(response => {
+        if (response && response.data !== undefined && response.data !== null) {
+          this.ossBackupEnabled = response.data === true || response.data === 'true'
+        }
       }).catch(() => {
-        ElMessage.info('已取消恢复')
+        this.ossBackupEnabled = false
       })
     },
-    beforeSqlUpload(file) {
-      if (!file.name.endsWith('.sql')) {
-        ElMessage.error('只能上传.sql文件')
-        return false
-      }
-      return true
-    },
-    handleUploadRestore(param) {
-      ElMessageBox.confirm('上传恢复将覆盖当前数据库，恢复前会自动备份。是否继续？', '危险操作', {
-        confirmButtonText: '确定恢复',
-        cancelButtonText: '取消',
-        type: 'warning'
-      }).then(() => {
-        this.uploadRestoreLoading = true
-        const formData = new FormData()
-        formData.append('file', param.file)
-        uploadAndRestore(formData).then(response => {
-          this.uploadRestoreLoading = false
-          const rtn = (response && response.data) ? response.data : null
-          if (rtn) {
-            ElMessage.success('数据库恢复成功!')
-            this.getList()
-          } else {
-            ElMessage.error('数据库恢复失败!')
-          }
-        }).catch(() => {
-          this.uploadRestoreLoading = false
-          ElMessage.error('数据库恢复失败!')
-        })
+    toggleOssBackup(val) {
+      updateConfig('oss.qiniu.backupEnabled', String(val)).then(() => {
+        ElMessage.success(val ? '已开启OSS备份' : '已切换为本地备份')
       }).catch(() => {
-        ElMessage.info('已取消恢复')
+        this.ossBackupEnabled = !val
+        ElMessage.error('更新备份配置失败')
       })
     },
     handleSizeChange(size) {
@@ -277,6 +310,25 @@ export default {
     handleCurrentChange(page) {
       this.listQuery.page = page
       this.getList()
+    },
+    fallbackBackup() {
+      databaseBackup().then(response => {
+        var rtn = (response && response.data) ? response.data : null
+        if (rtn) {
+          ElMessage.success('数据库备份成功!')
+          this.getList()
+        } else {
+          ElMessage.error('数据库备份失败!')
+        }
+      }).catch(() => {
+        ElMessage.error('数据库备份失败!')
+      })
+    },
+    closeEventSource() {
+      if (this.eventSource) {
+        this.eventSource.close()
+        this.eventSource = null
+      }
     }
   }
 }
@@ -386,5 +438,46 @@ export default {
 
 :deep(.el-table th) {
   padding: 8px 0;
+}
+
+.progress-container {
+  padding: 10px 0;
+}
+
+.progress-message {
+  margin-top: 12px;
+  font-size: 14px;
+  color: #606266;
+  text-align: center;
+}
+
+.progress-log {
+  margin-top: 16px;
+  max-height: 200px;
+  overflow-y: auto;
+  background-color: #f5f5f5;
+  border-radius: 4px;
+  padding: 10px;
+}
+
+.progress-log-item {
+  font-size: 12px;
+  line-height: 1.8;
+  display: flex;
+  gap: 8px;
+}
+
+.log-time {
+  color: #909399;
+  flex-shrink: 0;
+}
+
+.log-step {
+  color: #333;
+  word-break: break-all;
+}
+
+.log-error {
+  color: #f56c6c;
 }
 </style>

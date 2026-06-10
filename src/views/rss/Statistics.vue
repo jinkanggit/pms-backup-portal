@@ -76,6 +76,9 @@ export default {
     created() {
         this.loadStats()
     },
+    activated() {
+        this.loadStats()
+    },
     methods: {
         async loadStats() {
             try {

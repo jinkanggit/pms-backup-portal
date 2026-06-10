@@ -1,6 +1,6 @@
 <template>
 	<div class="trend-chart-wrap" v-loading="loading">
-		<scEcharts height="100%" :option="option"></scEcharts>
+		<scEcharts height="280px" :option="option"></scEcharts>
 	</div>
 </template>
 
@@ -39,16 +39,28 @@ export default {
 
 					this.option = {
 						tooltip: {
-							trigger: 'axis'
+							trigger: 'axis',
+							show: true,
+							axisPointer: {
+								type: 'cross',
+								lineStyle: {
+									color: '#999'
+								}
+							},
+							formatter: function(params) {
+								const data = params[0]
+								return `${data.name}<br/>${data.seriesName}: <strong>${data.value}</strong> 篇`
+							}
 						},
 						legend: {
 							data: ['文章发布'],
-							top: 0
+							top: 5
 						},
 						grid: {
-							left: '3%',
-							right: '4%',
-							bottom: '3%',
+							left: '5%',
+							right: '5%',
+							bottom: '10%',
+							top: '15%',
 							containLabel: true
 						},
 						xAxis: [{

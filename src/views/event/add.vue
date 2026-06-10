@@ -124,20 +124,27 @@
 					<el-input v-model="event.reminderEmail" placeholder="多个邮箱用逗号分隔，如: a@example.com,b@example.com" size="default" />
 				</el-form-item>
 
-				<el-divider content-position="left">子任务/检查清单</el-divider>
+				<div class="subtask-header">
+					<span style="font-weight: 600; font-size: 14px; color: #303133;">子任务/检查清单</span>
+					<el-button size="small" @click="addSubTask" style="margin-left: 12px;">添加子任务</el-button>
+				</div>
 
-				<el-form-item label="添加子任务">
-					<div v-for="(task, index) in subTasks" :key="index" class="subtask-item">
-						<el-input v-model="task.title" placeholder="输入子任务" size="default" style="flex: 1; margin-right: 8px;">
-							<template #append>
-								<el-checkbox v-model="task.completed" @change="updateSubTask(index)" />
-							</template>
-						</el-input>
-						<el-button size="small" type="danger" icon="el-icon-delete" @click="removeSubTask(index)" />
-					</div>
-					<el-button size="small" icon="el-icon-plus" @click="addSubTask" style="margin-top: 8px;">添加子任务</el-button>
-					<div class="subtask-summary" v-if="subTasks.length > 0">
-						<span>已完成: {{ completedSubTasksCount }} / {{ subTasks.length }}</span>
+				<el-form-item label=" ">
+					<div class="subtask-list">
+						<div v-for="(task, index) in subTasks" :key="index" class="subtask-item">
+							<el-checkbox v-model="task.completed" :disabled="!task.title.trim()" />
+							<el-input
+								v-model="task.title"
+								placeholder="输入子任务"
+								size="default"
+								class="subtask-input"
+								:class="{ 'subtask-completed': task.completed }"
+							/>
+							<el-button size="small" type="danger" icon="el-icon-delete" @click="removeSubTask(index)" />
+						</div>
+						<span v-if="subTasks.length > 0" class="subtask-summary">
+							已完成: {{ completedSubTasksCount }} / {{ subTasks.length }}
+						</span>
 					</div>
 				</el-form-item>
 
@@ -172,10 +179,22 @@ export default {
 		if (eventId && !isNaN(Number(eventId))) {
 			this.isEdit = true
 			getEventById(eventId).then((res) => {
-				this.event = (res && res.data) ? res.data : this.event
-				// 编辑模式下检查是否需要设置本地提醒
-				if (this.event.reminderType === 'APP_PUSH' && this.event.startTime) {
-					this.setupLocalReminder()
+				if (res && res.data) {
+					// 后端返回 { event: {...}, subTasks: [...] }
+					const eventData = res.data.event || res.data
+					this.event = { ...this.event, ...eventData }
+					// 加载子任务
+					if (res.data.subTasks && res.data.subTasks.length > 0) {
+						this.subTasks = res.data.subTasks.map(t => ({
+							title: t.title || '',
+							completed: t.completed || false,
+							order: t.sortOrder || 0
+						}))
+					}
+					// 编辑模式下检查是否需要设置本地提醒
+					if (this.event.reminderType === 'APP_PUSH' && this.event.startTime) {
+						this.setupLocalReminder()
+					}
 				}
 			}).catch(() => {
 				ElNotification({ title: '错误', message: '获取事务信息失败', type: 'error' })
@@ -296,12 +315,26 @@ export default {
 
 	methods: {
 		setDefaultValues() {
-			const now = new Date()
-			this.event.startTime = this.formatDate(now)
+			// 优先使用日历视图传递的日期参数
+			const queryStart = this.$route.query.startTime
+			const queryEnd = this.$route.query.endTime
+			const queryAllDay = this.$route.query.allDay === 'true'
 
-			const tomorrow = new Date(now)
-			tomorrow.setDate(tomorrow.getDate() + 1)
-			this.event.endTime = this.formatDate(tomorrow)
+			if (queryStart) {
+				this.event.startTime = this.parseCalendarDate(queryStart)
+				this.event.allDay = queryAllDay
+			} else {
+				const now = new Date()
+				this.event.startTime = this.formatDate(now)
+			}
+
+			if (queryEnd) {
+				this.event.endTime = this.parseCalendarDate(queryEnd)
+			} else {
+				const tomorrow = new Date()
+				tomorrow.setDate(tomorrow.getDate() + 1)
+				this.event.endTime = this.formatDate(tomorrow)
+			}
 
 			// 获取当前用户邮箱
 			const userInfo = this.$store.state.userInfo?.userInfo
@@ -314,6 +347,16 @@ export default {
 					}
 				}).catch(() => {})
 			}
+		},
+
+		parseCalendarDate(dateStr) {
+			// FullCalendar 返回的日期格式可能是:
+			// 月视图: "2026-06-09" 或 "2026-06-09T00:00:00+08:00"
+			// 周/日视图: "2026-06-09T09:00:00+08:00"
+			if (!dateStr) return ''
+			const d = new Date(dateStr)
+			if (isNaN(d.getTime())) return dateStr
+			return this.formatDate(d)
 		},
 
 		formatDate(date) {
@@ -338,49 +381,73 @@ export default {
 				if (!data.reminderType) {
 					data.reminderType = null
 				}
+				// 包含子任务数据
+				data.subTasks = this.subTasks
+					.filter(t => t.title && t.title.trim())
+					.map((t, i) => ({
+						title: t.title.trim(),
+						completed: t.completed || false,
+						sortOrder: i
+					}))
 
 				if (this.isEdit) {
-					updateEvent(data).then(() => {
+					updateEvent(data).then((res) => {
+						console.log('更新事务成功, 响应:', res)
 						ElNotification({ title: '提示', message: `事务《${this.event.eventTitle}》更新成功`, type: 'success' })
-						// 如果设置了 APP_PUSH 提醒，设置本地提醒
 						if (this.event.reminderType === 'APP_PUSH') {
 							this.setupLocalReminder()
 						}
-						this.$router.push('/event/list')
-					}).catch(() => {
-						ElNotification({ title: '错误', message: '更新事务失败', type: 'error' })
+						this.navigateBack()
+					}).catch((err) => {
+						console.error('更新事务失败, 错误:', err)
+						ElNotification({ title: '错误', message: '更新事务失败: ' + (err?.message || '未知错误'), type: 'error' })
 					}).finally(() => { this.submitting = false })
 				} else {
-					createEvent(data).then(() => {
+					createEvent(data).then((res) => {
+						console.log('创建事务成功, 响应:', res)
 						ElNotification({ title: '提示', message: `事务《${this.event.eventTitle}》创建成功`, type: 'success' })
-						// 如果设置了 APP_PUSH 提醒，设置本地提醒
 						if (this.event.reminderType === 'APP_PUSH') {
 							this.setupLocalReminder()
 						}
-						this.$router.push('/event/list')
-					}).catch(() => {
-						ElNotification({ title: '错误', message: '创建事务失败', type: 'error' })
+						this.navigateBack()
+					}).catch((err) => {
+						console.error('创建事务失败, 错误:', err)
+						ElNotification({ title: '错误', message: '创建事务失败: ' + (err?.message || '未知错误'), type: 'error' })
 					}).finally(() => { this.submitting = false })
 				}
 			})
 		},
 
+		navigateBack() {
+			const from = this.$route.query.from || this.$route.params.from
+			if (from === 'calendar') {
+				this.$router.push('/event/calendar')
+			} else {
+				this.$router.push('/event/list')
+			}
+		},
+
 		handleCancel() {
-			this.$router.push('/event/list')
+			this.navigateBack()
 		},
 
 		async requestNotificationPermission() {
-			const permission = await notificationUtil.requestPermission()
-			if (permission === 'granted') {
-				console.log('浏览器通知权限已授权')
-			} else if (permission === 'denied') {
-				ElNotification({
-					title: '通知权限提示',
-					message: '浏览器通知权限被拒绝，如需使用应用推送提醒，请在浏览器设置中开启通知权限',
-					type: 'warning',
-					duration: 5000
-				})
+			// 仅在权限未决定时请求，已拒绝则不再弹提示
+			if (!('Notification' in window)) return
+			if (Notification.permission === 'granted') {
+				notificationUtil.permission = 'granted'
+			} else if (Notification.permission === 'default') {
+				const permission = await notificationUtil.requestPermission()
+				if (permission === 'denied') {
+					ElNotification({
+						title: '通知权限提示',
+						message: '浏览器通知权限被拒绝，如需使用应用推送提醒，请在浏览器设置中开启通知权限',
+						type: 'warning',
+						duration: 5000
+					})
+				}
 			}
+			// permission === 'denied' 时静默跳过，不再反复弹提示
 		},
 
 		setupLocalReminder() {
@@ -459,19 +526,43 @@ export default {
 	}
 }
 
+.subtask-header {
+	display: flex;
+	align-items: center;
+	margin-bottom: 0;
+}
+
+.subtask-list {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	width: 100%;
+	padding-top: 20px;
+}
+
 .subtask-item {
 	display: flex;
 	align-items: center;
-	margin-bottom: 8px;
+	gap: 8px;
+}
 
-	&:last-child {
-		margin-bottom: 0;
-	}
+.subtask-item .el-checkbox {
+	flex-shrink: 0;
+	margin: 0;
+}
+
+.subtask-input {
+	flex: 1;
+}
+
+.subtask-completed :deep(.el-input__inner) {
+	text-decoration: line-through;
+	color: #909399;
 }
 
 .subtask-summary {
-	margin-top: 8px;
-	font-size: 14px;
-	color: #67C23A;
+	font-size: 13px;
+	color: #67c23a;
+	font-weight: 500;
 }
 </style>

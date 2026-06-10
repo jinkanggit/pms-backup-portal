@@ -57,7 +57,6 @@ const routes = [
 		children: [
 			{ name: 'bookmarkList', path: '/bookmark/list', meta: { title: '书签列表', icon: 'ElIconCollection' }, component: 'bookmark/list' },
 			{ name: 'rssSource', path: '/rss/source', meta: { title: '订阅源管理', icon: 'ElIconReading' }, component: 'rss/sourceList' },
-            { name: 'rssRaw', path: '/rss/raw', meta: { title: '原始内容', icon: 'ElIconDocument' }, component: 'rss/rawContent' },
             { name: 'rssArticles', path: '/rss/articles', meta: { title: '文章阅读', icon: 'ElIconNotebook' }, component: 'rss/articleReader' },
             { name: 'RssArticleDetail', path: '/rss/article/:id', meta: { title: '文章详情', icon: 'ElIconDocument', hidden: true }, component: 'rss/ArticleDetail' },
             { name: 'RssStatistics', path: '/rss/statistics', meta: { title: '阅读统计', icon: 'ElIconDataAnalysis' }, component: 'rss/Statistics' }
@@ -68,16 +67,15 @@ const routes = [
 		path: '/note',
 		meta: { title: '笔记管理', icon: 'ElIconNotebook' },
 		children: [
-			{ name: 'noteList', path: '/note/list', meta: { title: '笔记列表', icon: 'ElIconNotebook' }, component: 'note/list' },
-			{ name: 'noteEdit', path: '/note/edit/:noteId?', meta: { title: '编辑笔记', icon: 'ElIconEdit', hidden: true }, component: 'note/edit' }
+			{ name: 'noteList', path: '/note/list', meta: { title: '笔记管理', icon: 'ElIconNotebook' }, component: 'note/list' }
 		]
 	},
 	{
 		name: 'album',
 		path: '/album',
-		meta: { title: '相册管理', icon: 'ElIconPicture' },
+		meta: { title: '图库管理', icon: 'ElIconPicture' },
 		children: [
-			{ name: 'albumList', path: '/album/list', meta: { title: '相册列表', icon: 'ElIconPicture' }, component: 'album/index' },
+			{ name: 'albumList', path: '/album/list', meta: { title: '图库管理', icon: 'ElIconPicture' }, component: 'album/index' },
 			{ name: 'albumDetail', path: '/album/detail/:albumId', meta: { title: '相册详情', icon: 'ElIconPictureFilled', hidden: true }, component: 'album/detail' }
 		]
 	}

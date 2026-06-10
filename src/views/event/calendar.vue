@@ -15,8 +15,18 @@
 							日视图
 						</el-button>
 					</el-button-group>
-					<el-button type="primary" size="small" icon="el-icon-plus" @click="$router.push({ name: 'eventAdd' })">
-						新建事务
+					<el-button-group class="nav-group">
+						<el-button size="small" @click="prev">
+							<el-icon><ArrowLeft /></el-icon>
+						</el-button>
+						<el-button size="small" @click="today">今天</el-button>
+						<el-button size="small" @click="next">
+							<el-icon><ArrowRight /></el-icon>
+						</el-button>
+					</el-button-group>
+					<span class="current-date">{{ currentDateLabel }}</span>
+					<el-button type="primary" size="small" @click="$router.push({ name: 'eventAdd', query: { from: 'calendar' } })">
+						<el-icon><Plus /></el-icon>新建事务
 					</el-button>
 				</div>
 			</template>
@@ -92,22 +102,29 @@ import FullCalendar from '@fullcalendar/vue3'
 import dayGridPlugin from '@fullcalendar/daygrid'
 import timeGridPlugin from '@fullcalendar/timegrid'
 import interactionPlugin from '@fullcalendar/interaction'
-import { getCalendarEvents, completeEvent, deleteEvent } from '@/api/event'
+import zhCnLocale from '@fullcalendar/core/locales/zh-cn'
+import { getCalendarEvents, completeEvent, deleteEvent, updateEventTime } from '@/api/event'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { Plus, ArrowLeft, ArrowRight } from '@element-plus/icons-vue'
 
 export default {
 	name: 'EventCalendar',
 
 	components: {
-		FullCalendar
+		FullCalendar,
+		Plus,
+		ArrowLeft,
+		ArrowRight
 	},
 
 	data() {
 		return {
 			currentView: 'dayGridMonth',
+			currentDateLabel: '',
 			calendarOptions: {
 				plugins: [dayGridPlugin, timeGridPlugin, interactionPlugin],
 				initialView: 'dayGridMonth',
+				locale: zhCnLocale,
 				headerToolbar: false,
 				height: 'auto',
 				editable: true,
@@ -116,6 +133,7 @@ export default {
 				dayMaxEvents: true,
 				weekends: true,
 				events: [],
+				eventClassNames: this.getEventClassNames,
 				select: this.handleDateSelect,
 				eventClick: this.handleEventClick,
 				eventDrop: this.handleEventDrop,
@@ -130,6 +148,10 @@ export default {
 		this.fetchEvents()
 	},
 
+	activated() {
+		this.fetchEvents()
+	},
+
 	methods: {
 		switchView(view) {
 			this.currentView = view
@@ -137,7 +159,47 @@ export default {
 			calendarApi.changeView(view)
 		},
 
+		prev() {
+			const calendarApi = this.$refs.fullCalendarRef.getApi()
+			calendarApi.prev()
+		},
+
+		next() {
+			const calendarApi = this.$refs.fullCalendarRef.getApi()
+			calendarApi.next()
+		},
+
+		today() {
+			const calendarApi = this.$refs.fullCalendarRef.getApi()
+			calendarApi.today()
+		},
+
+		updateDateLabel(dateInfo) {
+			// 使用日历中间日期来确定当前月份
+			const start = new Date(dateInfo.start)
+			const end = new Date(dateInfo.end)
+			const midTime = (start.getTime() + end.getTime()) / 2
+			const midDate = new Date(midTime)
+			if (this.currentView === 'dayGridMonth') {
+				this.currentDateLabel = `${midDate.getFullYear()}年${midDate.getMonth() + 1}月`
+			} else if (this.currentView === 'timeGridWeek') {
+				end.setDate(end.getDate() - 1) // end是下一天的开始，减1得到最后一天
+				const sMonth = start.getMonth() + 1
+				const eMonth = end.getMonth() + 1
+				if (start.getFullYear() !== end.getFullYear()) {
+					this.currentDateLabel = `${start.getFullYear()}/${sMonth}/${start.getDate()} - ${end.getFullYear()}/${eMonth}/${end.getDate()}`
+				} else if (sMonth !== eMonth) {
+					this.currentDateLabel = `${start.getFullYear()}年${sMonth}月${start.getDate()}日 - ${eMonth}月${end.getDate()}日`
+				} else {
+					this.currentDateLabel = `${start.getFullYear()}年${sMonth}月${start.getDate()}日 - ${end.getDate()}日`
+				}
+			} else {
+				this.currentDateLabel = `${midDate.getFullYear()}年${midDate.getMonth() + 1}月${midDate.getDate()}日`
+			}
+		},
+
 		handleDatesSet(dateInfo) {
+			this.updateDateLabel(dateInfo)
 			this.fetchEventsByRange(dateInfo.startStr, dateInfo.endStr)
 		},
 
@@ -147,7 +209,7 @@ export default {
 			const end = new Date(now.getFullYear(), now.getMonth() + 2, 0)
 
 			const params = {
-				userId: this.$store.state.userInfo?.userInfo?.id || 1,
+				userId: this.$store.state.userInfo?.userInfo?.userId,
 				startDate: this.formatDate(start),
 				endDate: this.formatDate(end)
 			}
@@ -162,7 +224,7 @@ export default {
 
 		fetchEventsByRange(startDate, endDate) {
 			const params = {
-				userId: this.$store.state.userInfo?.userInfo?.id || 1,
+				userId: this.$store.state.userInfo?.userInfo?.userId,
 				startDate: startDate.split('T')[0],
 				endDate: endDate.split('T')[0]
 			}
@@ -176,15 +238,18 @@ export default {
 		},
 
 		convertToCalendarEvent(event) {
+			// 后端返回的时间格式为 "yyyy-MM-dd HH:mm:ss"，FullCalendar 需要 ISO 格式
+			const toISO = (str) => str ? str.replace(' ', 'T') : null
+			const bgColor = this.getDefaultColor(event.priority)
 			return {
 				id: event.eventId,
 				title: event.eventTitle,
-				start: event.startTime,
-				end: event.endTime,
+				start: toISO(event.startTime),
+				end: toISO(event.endTime),
 				allDay: event.allDay || false,
-				backgroundColor: event.eventColor || this.getDefaultColor(event.priority),
-				borderColor: event.eventColor || this.getDefaultColor(event.priority),
-				textColor: this.getTextColor(event.eventColor),
+				backgroundColor: bgColor,
+				borderColor: bgColor,
+				textColor: this.getTextColor(bgColor),
 				extendedProps: {
 					eventId: event.eventId,
 					eventTitle: event.eventTitle,
@@ -221,13 +286,24 @@ export default {
 			return brightness > 128 ? '#303133' : '#FFFFFF'
 		},
 
+		getEventClassNames(arg) {
+			const status = arg.event.extendedProps?.status
+			const classes = []
+			if (status === 'COMPLETED') classes.push('event-status-completed')
+			else if (status === 'CANCELLED') classes.push('event-status-cancelled')
+			else if (status === 'OVERDUE') classes.push('event-status-overdue')
+			else if (status === 'IN_PROGRESS') classes.push('event-status-in-progress')
+			return classes
+		},
+
 		handleDateSelect(selectInfo) {
 			this.$router.push({
 				name: 'eventAdd',
 				query: {
 					startTime: selectInfo.startStr,
 					endTime: selectInfo.endStr,
-					allDay: selectInfo.allDay
+					allDay: selectInfo.allDay,
+					from: 'calendar'
 				}
 			})
 		},
@@ -239,7 +315,20 @@ export default {
 
 		// eslint-disable-next-line no-unused-vars
 		handleEventDrop(dropInfo) {
-			ElMessage.success('事件时间已更新')
+			const event = dropInfo.event
+			const data = {
+				eventId: parseInt(event.id),
+				startTime: this.formatDateTime(event.start),
+				endTime: event.end ? this.formatDateTime(event.end) : null
+			}
+
+			updateEventTime(data).then(() => {
+				ElMessage.success('事件时间已更新')
+				this.fetchEvents()
+			}).catch(() => {
+				ElMessage.error('更新时间失败，已恢复原位置')
+				dropInfo.revert()
+			})
 		},
 
 		formatDate(date) {
@@ -280,7 +369,8 @@ export default {
 		handleEdit() {
 			this.$router.push({
 				name: 'eventAdd',
-				params: { eventId: this.selectedEvent.extendedProps.eventId }
+				params: { eventId: this.selectedEvent.extendedProps.eventId },
+				query: { from: 'calendar' }
 			})
 		},
 
@@ -347,6 +437,18 @@ export default {
 	.el-button-group {
 		margin-left: auto;
 	}
+
+	.nav-group {
+		margin-left: 12px;
+	}
+
+	.current-date {
+		font-weight: 600;
+		font-size: 15px;
+		color: #303133;
+		min-width: 120px;
+		text-align: center;
+	}
 }
 
 .calendar-wrapper {
@@ -386,6 +488,48 @@ export default {
 		background-color: #f5f7fa;
 		cursor: pointer;
 	}
+
+	// 已完成：删除线 + 半透明
+	:deep(.event-status-completed) {
+		opacity: 0.55;
+		.fc-event-title,
+		.fc-event-title-container {
+			text-decoration: line-through;
+		}
+		.fc-daygrid-event-dot {
+			border-color: #909399 !important;
+		}
+	}
+
+	// 已取消：灰色 + 删除线
+	:deep(.event-status-cancelled) {
+		opacity: 0.45;
+		background-color: #C0C4CC !important;
+		border-color: #C0C4CC !important;
+		.fc-event-title,
+		.fc-event-title-container {
+			text-decoration: line-through;
+		}
+		.fc-daygrid-event-dot {
+			border-color: #C0C4CC !important;
+		}
+	}
+
+	// 已逾期：红色左边框 + 闪烁动画
+	:deep(.event-status-overdue) {
+		border-left: 3px solid #F56C6C !important;
+		animation: overdue-blink 2s ease-in-out infinite;
+	}
+
+	// 进行中：左边框高亮
+	:deep(.event-status-in-progress) {
+		border-left: 3px solid #409EFF !important;
+	}
+}
+
+@keyframes overdue-blink {
+	0%, 100% { opacity: 1; }
+	50% { opacity: 0.6; }
 }
 
 .event-detail {

@@ -3,6 +3,7 @@ import { ElNotification, ElMessageBox } from 'element-plus';
 import sysConfig from "@/config";
 import tool from '@/utils/tool';
 import router from '@/router';
+import store from '@/store';
 
 axios.defaults.baseURL = ''
 
@@ -39,6 +40,11 @@ axios.interceptors.response.use(
 			if(!MessageBox_401_show){
 				MessageBox_401_show = true
 				tool.cookie.delete("TOKEN")
+				// 完整清除用户状态
+				localStorage.removeItem("USER_INFO")
+				localStorage.removeItem("PERMISSIONS")
+				localStorage.removeItem("MENU")
+				try { store.commit('userInfo/CLEAR_USER') } catch(e) { /* ignore */ }
 				ElMessageBox.confirm('登录已过期，请重新登录。', '会话过期', {
 					type: 'warning',
 					closeOnClickModal: false,
@@ -71,6 +77,11 @@ axios.interceptors.response.use(
 			} else if (error.response.status == 401) {
 				if(!MessageBox_401_show){
 					MessageBox_401_show = true
+					tool.cookie.delete("TOKEN")
+					localStorage.removeItem("USER_INFO")
+					localStorage.removeItem("PERMISSIONS")
+					localStorage.removeItem("MENU")
+					try { store.commit('userInfo/CLEAR_USER') } catch(e) { /* ignore */ }
 					ElMessageBox.confirm('当前用户已被登出或无权限访问当前资源，请尝试重新登录后再操作。', '无权限访问', {
 						type: 'error',
 						closeOnClickModal: false,

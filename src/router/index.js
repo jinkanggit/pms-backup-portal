@@ -55,7 +55,8 @@ router.beforeEach(async (to, from, next) => {
 
 	if(!token){
 		next({
-			path: '/login'
+			path: '/login',
+			query: { redirect: to.fullPath }
 		});
 		return false;
 	}
@@ -69,7 +70,8 @@ router.beforeEach(async (to, from, next) => {
 		let apiMenu = tool.data.get("MENU") || []
 		let userInfo = tool.data.get("USER_INFO")
 		let userMenu = treeFilter(userRoutes, node => {
-			return node.meta.role ? node.meta.role.filter(item=>userInfo.role.indexOf(item)>-1).length > 0 : true
+			const userRole = userInfo && userInfo.role ? userInfo.role : []
+			return node.meta.role ? node.meta.role.filter(item=>userRole.indexOf(item)>-1).length > 0 : true
 		})
 		let menu = [...userMenu, ...apiMenu]
 		var menuRouter = filterAsyncRouter(menu)
@@ -105,7 +107,8 @@ router.sc_getMenu = () => {
 	var apiMenu = tool.data.get("MENU") || []
 	let userInfo = tool.data.get("USER_INFO")
 	let userMenu = treeFilter(userRoutes, node => {
-		return node.meta.role ? node.meta.role.filter(item=>userInfo.role.indexOf(item)>-1).length > 0 : true
+		const userRole = userInfo && userInfo.role ? userInfo.role : []
+		return node.meta.role ? node.meta.role.filter(item=>userRole.indexOf(item)>-1).length > 0 : true
 	})
 	var menu = [...userMenu, ...apiMenu]
 	return menu

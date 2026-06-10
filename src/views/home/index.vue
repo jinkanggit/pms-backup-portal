@@ -174,7 +174,7 @@ export default {
 			localStorage.setItem(DASHBOARD_SETTINGS_KEY, JSON.stringify(data))
 			// 同步到后端
 			request({
-				url: '/system/config/dashboard/layout',
+				url: '/api/system/config',
 				method: 'post',
 				data: { configKey: 'dashboard.layout', configValue: JSON.stringify(data) }
 			}).catch(() => {})

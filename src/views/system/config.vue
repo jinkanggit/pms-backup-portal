@@ -595,7 +595,7 @@
 
 <script>
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { UploadFilled } from '@element-plus/icons-vue'
+import { UploadFilled, Monitor, Memo, HardDrive, Coin, Refresh } from '@element-plus/icons-vue'
 import {
   getAllConfigs,
   updateConfig,
@@ -618,7 +618,7 @@ import request from '@/api/request'
 
 export default {
   name: 'SystemConfig',
-  components: { UploadFilled },
+  components: { UploadFilled, Monitor, Memo, HardDrive, Coin, Refresh },
   created() {
     this.loadAllConfigs()
   },
@@ -710,7 +710,14 @@ export default {
         totalSpaceMB: 1024
       },
       systemInfo: {},
-      systemInfoLoading: false
+      systemInfoLoading: false,
+      componentMap: {
+        computer: 'Monitor',
+        memoryStick: 'Memo',
+        hardDrive: 'HardDrive',
+        database: 'Coin',
+        refresh: 'Refresh'
+      }
     }
   },
   methods: {

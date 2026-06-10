@@ -25,6 +25,16 @@ module.exports = defineConfig({
 					delete proxyRes.headers['content-length'];
 				}
 			},
+			'/blog/database/backup/stream': {
+				target: 'http://localhost:8080',
+				changeOrigin: true,
+				onProxyRes: function(proxyRes) {
+					proxyRes.headers['X-Accel-Buffering'] = 'no';
+					proxyRes.headers['Cache-Control'] = 'no-cache';
+					proxyRes.headers['Connection'] = 'keep-alive';
+					delete proxyRes.headers['content-length'];
+				}
+			},
 			'/blog': {
 				target: 'http://localhost:8080',
 				ws: true,

@@ -46,17 +46,49 @@ export function convertToArticle(id) {
   })
 }
 
-export function linkEvent(noteId, eventId) {
+export function moveNote(noteId, folderId) {
   return request({
-    url: '/note/' + noteId + '/link-event',
+    url: '/note/move',
     method: 'post',
-    params: { eventId }
+    data: { noteId, folderId }
   })
 }
 
-export function unlinkEvent(noteId, eventId) {
+export function sortNotes(noteIds) {
   return request({
-    url: '/note/' + noteId + '/unlink-event/' + eventId,
-    method: 'post'
+    url: '/note/sort',
+    method: 'post',
+    data: noteIds
+  })
+}
+
+export function getFolderTree() {
+  return request({
+    url: '/note/folder/tree',
+    method: 'get'
+  })
+}
+
+export function createFolder(folderName, parentId) {
+  return request({
+    url: '/note/folder/create',
+    method: 'post',
+    data: { folderName, parentId: parentId || 0 }
+  })
+}
+
+export function updateFolder(folderId, folderName) {
+  return request({
+    url: '/note/folder/update',
+    method: 'post',
+    data: { folderId, folderName }
+  })
+}
+
+export function deleteFolder(id) {
+  return request({
+    url: '/note/folder/delete',
+    method: 'post',
+    params: { id }
   })
 }

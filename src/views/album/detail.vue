@@ -1,16 +1,26 @@
 <template>
   <el-card shadow="never">
     <div class="detail-header">
-      <el-button @click="goBack"><el-icon><el-icon-arrow-left /></el-icon>返回相册</el-button>
+      <el-button @click="goBack"><el-icon><el-icon-arrow-left /></el-icon>返回</el-button>
       <h2>{{ albumName }}</h2>
-      <el-button type="primary" @click="triggerUpload">上传照片</el-button>
-      <input type="file" ref="fileInput" accept="image/*" multiple style="display:none" @change="handleUpload" />
+      <div class="detail-header-actions">
+        <el-radio-group v-model="displaySize" size="small">
+          <el-radio-button label="small">小</el-radio-button>
+          <el-radio-button label="medium">中</el-radio-button>
+          <el-radio-button label="large">大</el-radio-button>
+          <el-radio-button label="xlarge">超大</el-radio-button>
+        </el-radio-group>
+        <el-button @click="loadPhotos" :loading="loading"><el-icon><el-icon-refresh /></el-icon>刷新</el-button>
+        <el-button type="primary" @click="openBatchUpload">批量上传</el-button>
+        <el-button @click="triggerUpload">简单上传</el-button>
+        <input type="file" ref="fileInput" accept="image/*" multiple style="display:none" @change="handleUpload" />
+      </div>
     </div>
     <!-- Photo grid -->
-    <div class="photo-grid" v-loading="loading">
+    <div class="photo-grid" v-loading="loading" :class="'grid-' + displaySize">
       <div class="photo-card" v-for="photo in photoList" :key="photo.id">
-        <el-image :src="photo.thumbnailPath || photo.originalPhotoPath" fit="cover" style="width:100%;height:180px" :preview-src-list="[photo.originalPhotoPath]" :initial-index="0">
-          <template #error><div class="image-placeholder"><el-icon><el-icon-picture /></el-icon></div></template>
+        <el-image :src="photo.thumbnailPath || photo.originalPhotoPath" fit="cover" :style="{width:'100%', height: photoHeight}" :preview-src-list="[photo.originalPhotoPath]" :initial-index="0">
+          <template #error><div class="image-placeholder" :style="{height: photoHeight}"><el-icon><el-icon-picture /></el-icon></div></template>
         </el-image>
         <div class="photo-info">
           <span class="photo-name">{{ photo.photoName }}</span>
@@ -28,6 +38,8 @@
     <div class="photo-pagination" v-if="total > 0">
       <el-pagination background layout="prev, pager, next" :total="total" :page-size="pageSize" v-model:current-page="currentPage" @current-change="loadPhotos" />
     </div>
+    <!-- Batch Upload Dialog -->
+    <BatchUploadDialog ref="batchUploadRef" :album-id="albumId" @complete="onBatchUploadComplete" />
   </el-card>
 </template>
 
@@ -35,9 +47,11 @@
 import { ElMessage, ElMessageBox, ElLoading } from 'element-plus'
 import { getPhotoPage, upload, deletePhoto, saveOrUpdate } from '@/api/photo'
 import { setCoverImgAddr } from '@/api/album'
+import BatchUploadDialog from './BatchUploadDialog.vue'
 
 export default {
   name: 'AlbumDetail',
+  components: { BatchUploadDialog },
   data() {
     return {
       loading: false,
@@ -45,12 +59,17 @@ export default {
       total: 0,
       currentPage: 1,
       pageSize: 12,
-      albumName: ''
+      albumName: '',
+      displaySize: 'medium'
     }
   },
   computed: {
     albumId() {
       return this.$route.params.albumId
+    },
+    photoHeight() {
+      const heights = { small: '140px', medium: '200px', large: '280px', xlarge: '380px' }
+      return heights[this.displaySize] || '200px'
     }
   },
   created() {
@@ -79,6 +98,15 @@ export default {
     goBack() {
       this.$router.push({ name: 'albumList' })
     },
+    openBatchUpload() {
+      this.$refs.batchUploadRef.open()
+    },
+    onBatchUploadComplete(result) {
+      if (result.success > 0) {
+        ElMessage.success(`成功上传 ${result.success} 张照片${result.fail > 0 ? `，${result.fail} 张失败` : ''}`)
+        this.loadPhotos()
+      }
+    },
     triggerUpload() {
       this.$refs.fileInput.click()
     },
@@ -95,7 +123,6 @@ export default {
       try {
         let successCount = 0
         let failCount = 0
-        // 并行上传，最多3个并发
         const concurrency = 3
         const fileArray = Array.from(files)
         for (let i = 0; i < fileArray.length; i += concurrency) {
@@ -190,11 +217,20 @@ export default {
   }
 }
 
+.detail-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
 .photo-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
   gap: 16px;
   min-height: 200px;
+  &.grid-small { grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); }
+  &.grid-medium { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
+  &.grid-large { grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
+  &.grid-xlarge { grid-template-columns: repeat(auto-fill, minmax(400px, 1fr)); }
 }
 
 .photo-card {
@@ -210,7 +246,6 @@ export default {
 
 .image-placeholder {
   width: 100%;
-  height: 180px;
   display: flex;
   align-items: center;
   justify-content: center;
