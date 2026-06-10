@@ -7,6 +7,7 @@ import tool from '@/utils/tool';
 import systemRouter from './systemRouter';
 import userRoutes from '@/config/route';
 import {beforeEach, afterEach} from './scrollBehavior';
+import { getInfo } from '@/api/user';
 
 //系统路由
 const routes = systemRouter
@@ -30,6 +31,22 @@ document.title = config.APP_NAME
 //判断是否已加载过动态/静态路由
 var isGetRouter = false;
 
+// token有效性验证标志，避免每次路由跳转都验证
+var tokenValidated = false;
+
+// 清除登录状态并跳转登录页
+function clearAuthAndRedirect(to, next) {
+	tool.cookie.remove("TOKEN")
+	localStorage.removeItem("USER_INFO")
+	localStorage.removeItem("PERMISSIONS")
+	localStorage.removeItem("MENU")
+	tokenValidated = false
+	next({
+		path: '/login',
+		query: { redirect: to.fullPath }
+	});
+}
+
 router.beforeEach(async (to, from, next) => {
 
 	NProgress.start()
@@ -44,6 +61,7 @@ router.beforeEach(async (to, from, next) => {
 		//删除路由(404)
 		routes_404_r()
 		isGetRouter = false;
+		tokenValidated = false;
 		next();
 		return false;
 	}
@@ -54,11 +72,20 @@ router.beforeEach(async (to, from, next) => {
 	}
 
 	if(!token){
-		next({
-			path: '/login',
-			query: { redirect: to.fullPath }
-		});
+		clearAuthAndRedirect(to, next);
 		return false;
+	}
+
+	// 验证token有效性：首次进入或页面刷新时，主动调用后端验证
+	if(!tokenValidated){
+		try {
+			await getInfo(token)
+			tokenValidated = true
+		} catch(e) {
+			// token无效，清除状态并跳转登录页
+			clearAuthAndRedirect(to, next);
+			return false;
+		}
 	}
 
 	//整页路由处理

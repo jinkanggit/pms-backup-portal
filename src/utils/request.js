@@ -1,9 +1,7 @@
 import axios from 'axios';
-import { ElNotification, ElMessageBox } from 'element-plus';
-import sysConfig from "@/config";
+import { ElNotification } from 'element-plus';
+import sysConfig from "@/config"
 import tool from '@/utils/tool';
-import router from '@/router';
-import store from '@/store';
 
 axios.defaults.baseURL = ''
 
@@ -39,24 +37,12 @@ axios.interceptors.response.use(
 		if (data && data.code === 100) {
 			if(!MessageBox_401_show){
 				MessageBox_401_show = true
-				tool.cookie.delete("TOKEN")
-				// 完整清除用户状态
+				tool.cookie.remove("TOKEN")
 				localStorage.removeItem("USER_INFO")
 				localStorage.removeItem("PERMISSIONS")
 				localStorage.removeItem("MENU")
-				try { store.commit('userInfo/CLEAR_USER') } catch(e) { /* ignore */ }
-				ElMessageBox.confirm('登录已过期，请重新登录。', '会话过期', {
-					type: 'warning',
-					closeOnClickModal: false,
-					center: true,
-					confirmButtonText: '重新登录',
-					beforeClose: (action, instance, done) => {
-						MessageBox_401_show = false
-						done()
-					}
-				}).then(() => {
-					router.replace({path: '/login'});
-				}).catch(() => {})
+				// 会话过期直接跳转登录页
+				window.location.href = window.location.origin + window.location.pathname + '#/login'
 			}
 			return Promise.reject(new Error(data.msg || '未登录'))
 		}
@@ -77,23 +63,12 @@ axios.interceptors.response.use(
 			} else if (error.response.status == 401) {
 				if(!MessageBox_401_show){
 					MessageBox_401_show = true
-					tool.cookie.delete("TOKEN")
+					tool.cookie.remove("TOKEN")
 					localStorage.removeItem("USER_INFO")
 					localStorage.removeItem("PERMISSIONS")
 					localStorage.removeItem("MENU")
-					try { store.commit('userInfo/CLEAR_USER') } catch(e) { /* ignore */ }
-					ElMessageBox.confirm('当前用户已被登出或无权限访问当前资源，请尝试重新登录后再操作。', '无权限访问', {
-						type: 'error',
-						closeOnClickModal: false,
-						center: true,
-						confirmButtonText: '重新登录',
-						beforeClose: (action, instance, done) => {
-							MessageBox_401_show = false
-							done()
-						}
-					}).then(() => {
-						router.replace({path: '/login'});
-					}).catch(() => {})
+					// 401时直接跳转登录页，强制刷新页面确保状态清除
+					window.location.href = window.location.origin + window.location.pathname + '#/login'
 				}
 			} else {
 				ElNotification.error({
